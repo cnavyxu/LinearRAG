@@ -191,7 +191,7 @@
             <section id="upload" class="section">
                 <div class="section-header">
                     <h1>文件上传</h1>
-                    <p>上传JSON格式的文档数据用于RAG处理</p>
+                    <p>上传文档（PDF/图片/文本）用于RAG处理</p>
                 </div>
                 
                 <div class="upload-container">
@@ -205,25 +205,39 @@
                                 <input type="text" id="datasetName" placeholder="输入数据集名称，如: my_docs">
                             </div>
                             
+                            <div class="form-group">
+                                <label for="chunkSize">文本分块大小</label>
+                                <input type="number" id="chunkSize" value="500" min="100" max="2000" step="50">
+                                <small>每个文本块的字符数，建议500-1000</small>
+                            </div>
+                            
+                            <div class="form-group">
+                                <label for="chunkOverlap">分块重叠字符数</label>
+                                <input type="number" id="chunkOverlap" value="50" min="0" max="200" step="10">
+                                <small>相邻文本块之间的重叠字符数</small>
+                            </div>
+                            
                             <div class="file-drop-zone" id="dropZone">
                                 <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
                                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
                                     <polyline points="17,8 12,3 7,8"/>
                                     <line x1="12" y1="3" x2="12" y2="15"/>
                                 </svg>
-                                <p>拖拽JSON文件到此处，或 <span class="browse-link">浏览选择</span></p>
-                                <input type="file" id="fileInput" accept=".json" hidden>
+                                <p>拖拽文件到此处，或 <span class="browse-link">浏览选择</span></p>
+                                <p class="hint">支持 PDF、图片、Word、文本、JSON 格式</p>
+                                <input type="file" id="fileInput" accept=".pdf,.png,.jpg,.jpeg,.gif,.bmp,.webp,.txt,.docx,.json" hidden>
                             </div>
                             
                             <div class="file-info" id="fileInfo" style="display: none;">
                                 <div class="file-details">
-                                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" id="fileIcon">
                                         <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
                                         <polyline points="14,2 14,8 20,8"/>
                                     </svg>
                                     <div class="file-meta">
                                         <span id="fileName"></span>
                                         <span id="fileSize"></span>
+                                        <span id="fileType"></span>
                                     </div>
                                 </div>
                                 <button class="btn-icon" onclick="clearFile()">
@@ -237,9 +251,11 @@
                             <div class="format-hint">
                                 <h4>支持的文件格式</h4>
                                 <ul>
-                                    <li>JSON数组: <code>["text1", "text2", ...]</code></li>
-                                    <li>对象数组: <code>[{"text": "..."}, ...]</code></li>
-                                    <li>带chunks的对象: <code>{"chunks": [...]}</code></li>
+                                    <li><strong>PDF (.pdf)</strong> - 自动提取文本并分块</li>
+                                    <li><strong>图片 (.png, .jpg, .jpeg等)</strong> - OCR识别文本</li>
+                                    <li><strong>Word (.docx)</strong> - 提取文本并分块</li>
+                                    <li><strong>文本 (.txt)</strong> - 分块处理</li>
+                                    <li><strong>JSON (.json)</strong> - 解析文本块数组</li>
                                 </ul>
                             </div>
                             
@@ -249,7 +265,7 @@
                                     <polyline points="17,8 12,3 7,8"/>
                                     <line x1="12" y1="3" x2="12" y2="15"/>
                                 </svg>
-                                上传文件
+                                上传并解析
                             </button>
                         </div>
                     </div>

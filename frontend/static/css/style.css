@@ -296,6 +296,13 @@ body {
     min-height: 100px;
 }
 
+.form-group small {
+    display: block;
+    font-size: 12px;
+    color: var(--text-light);
+    margin-top: 4px;
+}
+
 .checkbox-group label {
     display: flex;
     align-items: center;
@@ -441,6 +448,12 @@ body {
     color: var(--text-secondary);
 }
 
+.file-drop-zone p.hint {
+    font-size: 12px;
+    color: var(--text-light);
+    margin-top: 8px;
+}
+
 .browse-link {
     color: var(--primary-color);
     font-weight: 500;
@@ -472,9 +485,15 @@ body {
     font-weight: 500;
 }
 
-.file-meta span:last-child {
+.file-meta span:nth-child(2) {
     font-size: 12px;
     color: var(--text-secondary);
+}
+
+.file-meta span:nth-child(3) {
+    font-size: 11px;
+    color: var(--text-light);
+    display: none;
 }
 
 .format-hint {
@@ -497,7 +516,12 @@ body {
 }
 
 .format-hint li {
-    margin-bottom: 4px;
+    margin-bottom: 6px;
+    padding-left: 8px;
+}
+
+.format-hint li strong {
+    color: var(--text-primary);
 }
 
 .format-hint code {

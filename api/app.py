@@ -36,6 +36,7 @@ from api.models import (
     RetrievedDocument,
 )
 from api.services import LinearRAGService, ProgressInfo
+from api.document_parser import DocumentParser, get_file_extension, generate_file_id
 
 # 配置日志
 logging.basicConfig(
@@ -197,51 +198,81 @@ async def get_progress():
     }
 
 
+# 支持的文件格式
+SUPPORTED_EXTENSIONS = {'.pdf', '.png', '.jpg', '.jpeg', '.gif', '.bmp', '.webp', '.txt', '.docx', '.json'}
+SUPPORTED_EXTENSIONS_WITH_DOT = {'.pdf', '.png', '.jpg', '.jpeg', '.gif', '.bmp', '.webp', '.txt', '.docx', '.json'}
+
+# 文档解析器实例
+document_parser = DocumentParser(chunk_size=500, overlap=50)
+
+
 @app.post("/api/upload")
 async def upload_file(
     file: UploadFile = File(...),
-    dataset_name: str = Form(..., description="数据集名称")
+    dataset_name: str = Form(..., description="数据集名称"),
+    chunk_size: Optional[int] = Form(500, description="文本分块大小"),
+    overlap: Optional[int] = Form(50, description="分块重叠字符数")
 ):
     """
     上传文件并解析文本块
     
-    - **file**: 要上传的JSON文件
-    - **dataset_name**: 数据集名称
+    支持的文件格式:
+    - PDF (.pdf): 提取文本并分块
+    - 图片 (.png, .jpg, .jpeg, .gif, .bmp, .webp): OCR识别文本
+    - Word (.docx): 提取文本并分块
+    - 文本 (.txt): 分块处理
+    - JSON (.json): 解析JSON格式的文本块
     """
     logger.info(f"接收文件上传: {file.filename}, 数据集: {dataset_name}")
     
-    # 验证文件类型
-    if not file.filename.endswith('.json'):
-        raise HTTPException(status_code=400, detail="只支持JSON格式文件")
+    # 检查文件扩展名
+    file_ext = '.' + file.filename.rsplit('.', 1)[-1].lower() if '.' in file.filename else ''
+    
+    if file_ext not in SUPPORTED_EXTENSIONS_WITH_DOT:
+        raise HTTPException(
+            status_code=400, 
+            detail=f"不支持的文件格式: {file_ext}。支持的格式: {', '.join(SUPPORTED_EXTENSIONS_WITH_DOT)}"
+        )
     
     # 读取文件内容
     content = await file.read()
     
+    # 更新解析器配置
+    document_parser.chunk_size = chunk_size
+    document_parser.overlap = overlap
+    
     try:
         # 解析文本块
-        passages = parse_chunks_from_json(content)
+        passages = document_parser.parse_file(content, file_ext, file.filename)
         
         if not passages:
-            raise HTTPException(status_code=400, detail="文件中未找到有效的文本块")
+            raise HTTPException(status_code=400, detail="文件中未找到有效的文本块，请检查文件内容")
         
         # 生成文件ID
-        file_id = hashlib.md5(content).hexdigest()[:12]
+        file_id = generate_file_id(content)
         
         # 保存上传的文件
         upload_dir = os.path.join(config.upload_dir, dataset_name)
         os.makedirs(upload_dir, exist_ok=True)
-        file_path = os.path.join(upload_dir, f"{file_id}.json")
         
+        # 保存原始文件
+        file_path = os.path.join(upload_dir, f"{file_id}{file_ext}")
         with open(file_path, 'wb') as f:
             f.write(content)
+        
+        # 保存解析后的文本块为JSON
+        chunks_file_path = os.path.join(upload_dir, f"{file_id}.chunks.json")
+        with open(chunks_file_path, 'w', encoding='utf-8') as f:
+            json.dump({"chunks": passages, "source_file": file.filename}, f, ensure_ascii=False, indent=2)
         
         logger.info(f"文件保存成功: {file_path}, 文本块数量: {len(passages)}")
         
         return {
             "success": True,
-            "message": f"成功上传 {len(passages)} 个文本块",
+            "message": f"成功解析 {len(passages)} 个文本块",
             "file_id": file_id,
             "file_name": file.filename,
+            "file_type": file_ext.lstrip('.'),
             "file_size": len(content),
             "chunks_count": len(passages)
         }
@@ -272,20 +303,36 @@ async def start_indexing(
     if not os.path.exists(dataset_upload_dir):
         raise HTTPException(status_code=404, detail=f"数据集 '{dataset_name}' 不存在，请先上传文件")
     
-    # 获取所有JSON文件
-    json_files = [f for f in os.listdir(dataset_upload_dir) if f.endswith('.json')]
+    # 获取所有chunks文件（新版格式）或普通json文件（旧版格式）
+    chunk_files = [f for f in os.listdir(dataset_upload_dir) if f.endswith('.chunks.json')]
+    json_files = [f for f in os.listdir(dataset_upload_dir) if f.endswith('.json') and not f.endswith('.chunks.json')]
     
-    if not json_files:
+    # 优先使用chunks文件
+    files_to_process = chunk_files if chunk_files else json_files
+    
+    if not files_to_process:
         raise HTTPException(status_code=404, detail=f"数据集 '{dataset_name}' 中没有找到文件")
     
     # 合并所有文件的内容
     all_passages = []
-    for json_file in json_files:
-        file_path = os.path.join(dataset_upload_dir, json_file)
+    for chunk_file in files_to_process:
+        file_path = os.path.join(dataset_upload_dir, chunk_file)
         with open(file_path, 'r', encoding='utf-8') as f:
-            content = f.read()
-            passages = parse_chunks_from_json(content.encode('utf-8'))
-            all_passages.extend(passages)
+            try:
+                data = json.load(f)
+                # 新版chunks格式
+                if 'chunks' in data:
+                    passages = data['chunks']
+                    if isinstance(passages, list):
+                        all_passages.extend(passages)
+                # 旧版格式
+                else:
+                    content = f.read()
+                    passages = parse_chunks_from_json(content.encode('utf-8'))
+                    all_passages.extend(passages)
+            except json.JSONDecodeError:
+                logger.warning(f"跳过无效的JSON文件: {chunk_file}")
+                continue
     
     if not all_passages:
         raise HTTPException(status_code=400, detail="文件中未找到有效的文本块")

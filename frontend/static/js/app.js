@@ -165,8 +165,11 @@ function setupFileUpload() {
 }
 
 function handleFileSelect(file) {
-    if (!file.name.endsWith('.json')) {
-        showToast('只支持JSON格式文件', 'error');
+    const allowedExtensions = ['.pdf', '.png', '.jpg', '.jpeg', '.gif', '.bmp', '.webp', '.txt', '.docx', '.json'];
+    const ext = '.' + file.name.split('.').pop().toLowerCase();
+    
+    if (!allowedExtensions.includes(ext)) {
+        showToast('不支持的文件格式: ' + ext, 'error');
         return;
     }
     
@@ -175,16 +178,53 @@ function handleFileSelect(file) {
     document.getElementById('fileInfo').style.display = 'flex';
     document.getElementById('fileName').textContent = file.name;
     document.getElementById('fileSize').textContent = formatFileSize(file.size);
+    
+    // 根据文件类型显示不同的图标和类型标签
+    const fileIcon = document.getElementById('fileIcon');
+    const fileType = document.getElementById('fileType');
+    
+    const typeLabels = {
+        '.pdf': 'PDF文档',
+        '.png': 'PNG图片',
+        '.jpg': 'JPG图片',
+        '.jpeg': 'JPEG图片',
+        '.gif': 'GIF图片',
+        '.bmp': 'BMP图片',
+        '.webp': 'WebP图片',
+        '.txt': '文本文件',
+        '.docx': 'Word文档',
+        '.json': 'JSON文件'
+    };
+    
+    const icons = {
+        '.pdf': '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14,2 14,8 20,8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>',
+        '.png': '<rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21,15 16,10 5,21"/>',
+        '.jpg': '<rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21,15 16,10 5,21"/>',
+        '.jpeg': '<rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21,15 16,10 5,21"/>',
+        '.gif': '<rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21,15 16,10 5,21"/>',
+        '.bmp': '<rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21,15 16,10 5,21"/>',
+        '.webp': '<rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21,15 16,10 5,21"/>',
+        '.txt': '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14,2 14,8 20,8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><line x1="10" y1="9" x2="8" y2="9"/>',
+        '.docx': '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14,2 14,8 20,8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10,9 9,9 8,9"/>',
+        '.json': '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14,2 14,8 20,8"/><path d="M8 13h2"/><path d="M8 17h2"/><path d="M14 13h2"/><path d="M14 17h2"/>'
+    };
+    
+    fileIcon.innerHTML = icons[ext] || icons['.txt'];
+    fileType.textContent = typeLabels[ext] || '未知类型';
+    fileType.style.display = 'inline';
 }
 
 function clearFile() {
     state.uploadedFile = null;
     document.getElementById('fileInfo').style.display = 'none';
     document.getElementById('fileInput').value = '';
+    document.getElementById('fileType').style.display = 'none';
 }
 
 async function uploadFile() {
     const datasetName = document.getElementById('datasetName').value.trim();
+    const chunkSize = parseInt(document.getElementById('chunkSize').value) || 500;
+    const chunkOverlap = parseInt(document.getElementById('chunkOverlap').value) || 50;
     
     if (!datasetName) {
         showToast('请输入数据集名称', 'error');
@@ -196,12 +236,14 @@ async function uploadFile() {
         return;
     }
     
-    showLoading('上传文件中...');
+    showLoading('正在解析文件...');
     
     try {
         const formData = new FormData();
         formData.append('file', state.uploadedFile);
         formData.append('dataset_name', datasetName);
+        formData.append('chunk_size', chunkSize);
+        formData.append('overlap', chunkOverlap);
         
         const response = await fetch('/api/upload', {
             method: 'POST',
@@ -211,7 +253,7 @@ async function uploadFile() {
         const result = await response.json();
         
         if (result.success) {
-            showToast(`成功上传 ${result.chunks_count} 个文本块`, 'success');
+            showToast(`成功解析 ${result.chunks_count} 个文本块`, 'success');
             addToUploadHistory(result);
             clearFile();
             document.getElementById('datasetName').value = '';
@@ -234,10 +276,25 @@ function addToUploadHistory(fileInfo) {
         emptyState.remove();
     }
     
+    // 获取文件类型图标
+    const fileType = fileInfo.file_type || fileInfo.file_name.split('.').pop().toUpperCase();
+    const typeColors = {
+        'PDF': '#E74C3C',
+        'PNG': '#27AE60',
+        'JPG': '#27AE60',
+        'JPEG': '#27AE60',
+        'GIF': '#27AE60',
+        'BMP': '#27AE60',
+        'WEBP': '#27AE60',
+        'TXT': '#3498DB',
+        'DOCX': '#2C3E50',
+        'JSON': '#F39C12'
+    };
+    
     const item = document.createElement('div');
     item.className = 'upload-item';
     item.innerHTML = `
-        <div class="upload-item-icon">
+        <div class="upload-item-icon" style="color: ${typeColors[fileType] || '#666'}">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
                 <polyline points="14,2 14,8 20,8"/>
@@ -245,7 +302,7 @@ function addToUploadHistory(fileInfo) {
         </div>
         <div class="upload-item-info">
             <div class="upload-item-name">${fileInfo.file_name}</div>
-            <div class="upload-item-meta">${fileInfo.chunks_count} 个文本块 · ${formatFileSize(fileInfo.file_size)}</div>
+            <div class="upload-item-meta">${fileType} · ${fileInfo.chunks_count} 个文本块 · ${formatFileSize(fileInfo.file_size)}</div>
         </div>
     `;
     
